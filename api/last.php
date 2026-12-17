@@ -20,10 +20,11 @@ if (empty($folderData) || $folderData === null) {
 $groupByFolder = getQueryParameter('folder') === "true";
 
 // Filter folders based on the 'isNsfw' query parameter
-$folderData = array_filter($folderData, function ($isNsfw): bool {
+$requestedNsfw = getQueryParameter("isNsfw") === "true";
+$folderData = array_filter($folderData, function ($isNsfw) use ($requestedNsfw): bool {
     // If isNsfw is not set or not "true", include only SFW (false) folders
     // If isNsfw is "true", include only NSFW (true) folders
-    return $isNsfw === (!getQueryParameter("isNsfw") || getQueryParameter("isNsfw") !== "true");
+    return $isNsfw === $requestedNsfw;
 });
 
 // Initialize array to hold ordered file/folder data
@@ -31,7 +32,12 @@ $orderedFiles = [];
 
 // Iterate over each folder in the filtered folder data
 foreach ($folderData as $folderKey => $isNsfw) {
-    $files = explorePath("../screenshots/{$folderKey}", true);
+    $folderPath = resolveSafeDirectory('../screenshots', $folderKey);
+    if ($folderPath === false) {
+        continue;
+    }
+
+    $files = explorePath($folderPath, true);
     foreach ($files as $file) {
         $modTime = filemtime($file);
         $folderName = basename(dirname($file));

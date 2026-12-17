@@ -43,6 +43,43 @@ function getFormParameter(string $arg): mixed
 }
 
 /**
+ * Resolve a user-provided directory without allowing paths outside a trusted root.
+ */
+function resolveSafeDirectory(string $root, mixed $relativeDir): string|false
+{
+    if (!is_string($relativeDir) || $relativeDir === '' || str_contains($relativeDir, "\0")) {
+        return false;
+    }
+
+    if (str_contains($relativeDir, '\\') || str_starts_with($relativeDir, '/')) {
+        return false;
+    }
+
+    $segments = explode('/', $relativeDir);
+    foreach ($segments as $segment) {
+        if ($segment === '' || $segment === '.' || $segment === '..') {
+            return false;
+        }
+    }
+
+    $base = realpath($root);
+    if ($base === false) {
+        return false;
+    }
+
+    $resolved = realpath(rtrim($root, '/') . '/' . $relativeDir);
+    if ($resolved === false || !is_dir($resolved)) {
+        return false;
+    }
+
+    if ($resolved !== $base && !str_starts_with($resolved, $base . DIRECTORY_SEPARATOR)) {
+        return false;
+    }
+
+    return $resolved;
+}
+
+/**
  * Scan the screenshots directory and return all sources (folders and subfolders).
  *
  * @param string $screenshotsDir The path to the screenshots directory.
@@ -105,7 +142,7 @@ function getFullPaths(string $screenshot): array
 
     // Check if the screenshot file exists
     if (!file_exists("../" . $screenPath)) {
-        throw new Exception(`Artwork link not found: {$screenPath}`);
+        throw new Exception("Artwork link not found: " . $screenPath);
     }
 
     $dirPath = "";
@@ -174,12 +211,10 @@ function explorePath(string $path, bool $remove = false): array
             // Get the file extension
             $extension = pathinfo($file, PATHINFO_EXTENSION);
 
-            if (!empty($extension)) {
-                if (in_array(strtolower($extension), ["png", "jpg", "jpeg", "gif", "webp", "bmp"])) {
-                    // If it's an image file, add to the result
-                    $explored[] = $path . "/" . $file;
-                }
-            } else {
+            if (!empty($extension) && in_array(strtolower($extension), ["png", "jpg", "jpeg", "gif", "webp", "bmp"])) {
+                // If it's an image file, add to the result
+                $explored[] = $path . "/" . $file;
+            } elseif (is_dir($path . "/" . $file)) {
                 // If the file has no extension, explore it as a directory
                 unset($files[$key]);
                 $explored = array_merge($explored, explorePath($path . "/" . $file, $remove));

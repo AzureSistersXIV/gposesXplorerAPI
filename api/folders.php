@@ -19,10 +19,10 @@ if(!$sourceDir) {
 }
 
 // Build the path to the target directory inside ../screenshots/
-$dirPath = "../screenshots/{$sourceDir}";
+$dirPath = resolveSafeDirectory('../screenshots', $sourceDir);
 
 // Check if the directory exists; if not, return HTTP 404 with error message
-if (!is_dir($dirPath)) {
+if ($dirPath === false) {
     http_response_code(404);
     echo json_encode(['error' => 'Directory not found.']);
     exit;
