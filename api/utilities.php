@@ -56,8 +56,34 @@ function getJsonResponseCacheDirectory(): ?string
     return $cacheDirectory;
 }
 
-function getCachedJsonResponse(string $key, int $ttl = 900): ?string
+function getDefaultJsonResponseCacheTtl(): int
 {
+    $environment = getenv('APP_ENV');
+    if ($environment === false && isset($_SERVER['APP_ENV'])) {
+        $environment = $_SERVER['APP_ENV'];
+    }
+
+    $environment = strtolower(trim((string)$environment));
+    if (in_array($environment, ['local', 'dev', 'development'], true)) {
+        return 1;
+    }
+    if (in_array($environment, ['prod', 'production'], true)) {
+        return 900;
+    }
+
+    $host = $_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '';
+    $hostname = parse_url('http://' . $host, PHP_URL_HOST);
+    if (PHP_SAPI === 'cli-server' || in_array($hostname, ['localhost', '127.0.0.1', '::1'], true)) {
+        return 1;
+    }
+
+    return 900;
+}
+
+function getCachedJsonResponse(string $key, ?int $ttl = null): ?string
+{
+    $ttl ??= getDefaultJsonResponseCacheTtl();
+
     $cacheDirectory = getJsonResponseCacheDirectory();
     if ($cacheDirectory === null) {
         return null;
