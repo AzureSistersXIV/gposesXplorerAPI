@@ -33,5 +33,7 @@ if ($dirPath === false) {
 $zipPath = "../share/" . implode('/', $pathArray);
 $zipFullPath = "{$zipPath}/{$zipName}";
 
-$success = !file_exists($zipFullPath) ? createZip($dirPath, $zipPath, $zipFullPath) : $success = updateZipIfNeeded($dirPath, $zipPath, $zipFullPath);
+$success = !file_exists($zipFullPath)
+    ? createZip($dirPath, $zipPath, $zipFullPath)
+    : updateZipIfNeeded($dirPath, $zipPath, $zipFullPath);
 echo json_encode(["success" => $success]);

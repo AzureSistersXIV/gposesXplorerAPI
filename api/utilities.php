@@ -168,6 +168,9 @@ function getFullPaths(string $screenshot): array
         // Create the thumbnail image
         $objThumbImage = new ThumbImage($host . $screenPath);
         $objThumbImage->createThumb($host . $thumbPath, 300);
+        if (!file_exists("../" . $thumbPath)) {
+            throw new Exception("Unable to create thumbnail: " . $thumbPath);
+        }
     }
 
     return [$host . $screenPath, $host . $thumbPath];
@@ -293,6 +296,106 @@ function addFile(&$orderedFiles, $fileName, $modTime, $relativeFolder)
     ];
 }
 
+function getSourceImageFiles(string $dirPath): array
+{
+    $imageExtensions = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'];
+    $files = [];
+
+    foreach (scandir($dirPath) as $file) {
+        if ($file === '.' || $file === '..') {
+            continue;
+        }
+
+        $filePath = $dirPath . DIRECTORY_SEPARATOR . $file;
+        $extension = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+        if (!is_dir($filePath) && in_array($extension, $imageExtensions, true)) {
+            $files[$file] = $filePath;
+        }
+    }
+
+    ksort($files, SORT_STRING);
+    return $files;
+}
+
+function zipMatchesSourceFiles(string $dirPath, string $zipFullPath): bool
+{
+    if (!file_exists($zipFullPath)) {
+        return false;
+    }
+
+    $sourceFiles = getSourceImageFiles($dirPath);
+    $zip = new ZipArchive();
+    if ($zip->open($zipFullPath) !== true || $zip->numFiles !== count($sourceFiles)) {
+        if ($zip->numFiles ?? 0) {
+            $zip->close();
+        }
+        return false;
+    }
+
+    $archiveNames = [];
+    for ($index = 0; $index < $zip->numFiles; $index++) {
+        $entry = $zip->statIndex($index);
+        if ($entry === false) {
+            $zip->close();
+            return false;
+        }
+        $archiveNames[$entry['name']] = $entry['size'];
+    }
+
+    ksort($archiveNames, SORT_STRING);
+    foreach ($sourceFiles as $name => $filePath) {
+        if (!array_key_exists($name, $archiveNames)) {
+            $zip->close();
+            return false;
+        }
+
+        $sourceSize = filesize($filePath);
+        $archiveContents = $zip->getFromName($name);
+        if ($sourceSize !== $archiveNames[$name] || $archiveContents === false ||
+            hash('sha256', file_get_contents($filePath)) !== hash('sha256', $archiveContents)) {
+            $zip->close();
+            return false;
+        }
+    }
+
+    $zip->close();
+    return true;
+}
+
+function createZipLocked(string $dirPath, string $zipFullPath): bool
+{
+    $tempZipPath = tempnam(dirname($zipFullPath), '.zip-');
+    if ($tempZipPath === false) {
+        return false;
+    }
+
+    $zip = new ZipArchive();
+    if ($zip->open($tempZipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+        unlink($tempZipPath);
+        return false;
+    }
+
+    foreach (getSourceImageFiles($dirPath) as $name => $filePath) {
+        if (!$zip->addFile($filePath, $name)) {
+            $zip->close();
+            unlink($tempZipPath);
+            return false;
+        }
+    }
+
+    if (!$zip->close()) {
+        unlink($tempZipPath);
+        return false;
+    }
+
+    if (!rename($tempZipPath, $zipFullPath)) {
+        unlink($tempZipPath);
+        return false;
+    }
+
+    return true;
+}
+
 function createZip($dirPath, $zipPath, $zipFullPath)
 {
     // Check if the source directory exists; if not, return a 404 error
@@ -302,83 +405,50 @@ function createZip($dirPath, $zipPath, $zipFullPath)
         exit;
     }
 
-    // Ensure the output directory for the zip file exists; create it if it doesn't
-    if (!is_dir($zipPath)) {
-        mkdir($zipPath, 0777, true);
-    }
-
-    // Define the allowed image file extensions to include in the zip
-    $imageExtensions = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'];
-
-    // Create a new ZipArchive instance
-    $zip = new ZipArchive();
-
-    // Attempt to open (create/overwrite) the zip file; return 500 error if it fails
-    if ($zip->open($zipFullPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+    if (!is_dir($zipPath) && !mkdir($zipPath, 0777, true) && !is_dir($zipPath)) {
         http_response_code(500);
-        echo json_encode(['error' => "Cannot create ZIP at $zipFullPath"]);
+        echo json_encode(['error' => "Cannot create ZIP directory"]);
         exit;
     }
 
-    // Get a list of files in the source directory
-    $files = scandir($dirPath);
-
-    // Loop through each file in the directory
-    foreach ($files as $file) {
-        $filePath = $dirPath . DIRECTORY_SEPARATOR . $file;
-
-        // Skip directories (only process files)
-        if (is_dir($filePath)) {
-            continue;
+    $lock = fopen($zipFullPath . '.lock', 'c');
+    if ($lock === false || !flock($lock, LOCK_EX)) {
+        if (is_resource($lock)) {
+            fclose($lock);
         }
-
-        // Get the file extension and check if it's an allowed image type
-        $extension = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
-
-        if (in_array(strtolower($extension), $imageExtensions)) {
-            // Add the image file to the zip archive
-            $zip->addFile($filePath, $file);
-        }
+        http_response_code(500);
+        echo json_encode(['error' => "Cannot lock ZIP archive"]);
+        exit;
     }
 
-    // Close the zip archive to finalize it
-    return $zip->close();
+    $result = createZipLocked($dirPath, $zipFullPath);
+    flock($lock, LOCK_UN);
+    fclose($lock);
+    return $result;
 }
 
 function updateZipIfNeeded($dirPath, $zipPath, $zipFullPath)
 {
-
-    if (!file_exists($zipFullPath)) {
-        http_response_code(404);
-        echo json_encode(['error' => 'No ZIP file found.']);
-        exit;
-    }
-
-    $zip = new ZipArchive();
-
-    if ($zip->open($zipFullPath) === TRUE) {
-
-        // Get a list of files in the source directory
-        $files = scandir($dirPath);
-
-        $filesToZip = array_filter($files, function ($file) {
-            // Define the allowed image file extensions to include in the zip
-            $imageExtensions = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'];
-            // Get the file extension and check if it's an allowed image type
-            $extension = strtolower(pathinfo($file, PATHINFO_EXTENSION));
-            return $file != "." && $file != ".." && in_array($extension, $imageExtensions);
-        });
-
-        if ($zip->numFiles != count($filesToZip)) {
-            unlink($zipFullPath);
-            return createZip($dirPath, $zipPath, $zipFullPath);
-        } else {
-            return true;
-        }
-
-    } else {
+    if (!is_dir($zipPath) && !mkdir($zipPath, 0777, true) && !is_dir($zipPath)) {
         http_response_code(500);
-        echo json_encode(['error' => 'Failed to open ZIP file.']);
+        echo json_encode(['error' => "Cannot create ZIP directory"]);
         exit;
     }
+
+    $lock = fopen($zipFullPath . '.lock', 'c');
+    if ($lock === false || !flock($lock, LOCK_EX)) {
+        if (is_resource($lock)) {
+            fclose($lock);
+        }
+        http_response_code(500);
+        echo json_encode(['error' => "Cannot lock ZIP archive"]);
+        exit;
+    }
+
+    $needsRebuild = !zipMatchesSourceFiles($dirPath, $zipFullPath);
+    $result = $needsRebuild ? createZipLocked($dirPath, $zipFullPath) : true;
+
+    flock($lock, LOCK_UN);
+    fclose($lock);
+    return $result;
 }
