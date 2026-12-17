@@ -23,17 +23,9 @@ $pathArray = explode('/', $sourceDir);
 $zipName = array_pop($pathArray) . ".zip";
 
 // Build the full path to the source directory and the output zip file
-$dirPath = resolveSafeDirectory('../screenshots', $sourceDir);
-if ($dirPath === false) {
-    http_response_code(404);
-    echo json_encode(['error' => 'Directory not found.']);
-    exit;
-}
-
+$dirPath = "../screenshots/{$sourceDir}";
 $zipPath = "../share/" . implode('/', $pathArray);
 $zipFullPath = "{$zipPath}/{$zipName}";
 
-$success = !file_exists($zipFullPath)
-    ? createZip($dirPath, $zipPath, $zipFullPath)
-    : updateZipIfNeeded($dirPath, $zipPath, $zipFullPath);
+$success = !file_exists($zipFullPath) ? createZip($dirPath, $zipPath, $zipFullPath) : $success = updateZipIfNeeded($dirPath, $zipPath, $zipFullPath);
 echo json_encode(["success" => $success]);

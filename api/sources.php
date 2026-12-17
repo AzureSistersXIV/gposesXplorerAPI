@@ -16,21 +16,13 @@ if (empty($folderData) || $folderData === null) {
 }
 
 // Filter folders based on the 'isNsfw' query parameter
-$requestedNsfw = getQueryParameter("isNsfw") === "true";
-$folderData = array_filter($folderData, function($folder) use ($requestedNsfw): bool{
-    return $folder === $requestedNsfw;
+$folderData = array_filter($folderData, function($folder): bool{
+    return $folder === (!getQueryParameter("isNsfw") || getQueryParameter("isNsfw") !== "true");
 });
 
 foreach($folderData as $key => $value) {
-    $thumbnailRoot = resolveSafeDirectory('../screenshots', $key);
-    if ($thumbnailRoot === false) {
-        continue;
-    }
-
-    $relativeThumbnail = str_replace(realpath('../screenshots') . '/', '', $thumbnailRoot);
-    $thumbnailDir = resolveSafeDirectory('../thumbnails', $relativeThumbnail);
-    if ($thumbnailDir !== false) {
-        $folder = explorePath($thumbnailDir, true);
+    if(is_dir("../thumbnails/{$key}")){
+        $folder = explorePath("../thumbnails/{$key}", true);
         sort($folder);
         $folderData[$key] = array_key_exists(0, $folder) ? $folder[0] : "./assets/img/folder.png";
     } else {

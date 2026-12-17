@@ -20,11 +20,10 @@ if (empty($folderData) || $folderData === null) {
 $groupByFolder = getQueryParameter('folder') === "true";
 
 // Filter folders based on the 'isNsfw' query parameter
-$requestedNsfw = getQueryParameter("isNsfw") === "true";
-$folderData = array_filter($folderData, function ($isNsfw) use ($requestedNsfw): bool {
+$folderData = array_filter($folderData, function ($isNsfw): bool {
     // If isNsfw is not set or not "true", include only SFW (false) folders
     // If isNsfw is "true", include only NSFW (true) folders
-    return $isNsfw === $requestedNsfw;
+    return $isNsfw === (!getQueryParameter("isNsfw") || getQueryParameter("isNsfw") !== "true");
 });
 
 // Initialize array to hold ordered file/folder data
@@ -32,12 +31,7 @@ $orderedFiles = [];
 
 // Iterate over each folder in the filtered folder data
 foreach ($folderData as $folderKey => $isNsfw) {
-    $folderPath = resolveSafeDirectory('../screenshots', $folderKey);
-    if ($folderPath === false) {
-        continue;
-    }
-
-    $files = explorePath($folderPath, true);
+    $files = explorePath("../screenshots/{$folderKey}", true);
     foreach ($files as $file) {
         $modTime = filemtime($file);
         $folderName = basename(dirname($file));
@@ -47,9 +41,8 @@ foreach ($folderData as $folderKey => $isNsfw) {
             $relativeFolder = getRelativeFolderPath($file, $folderName, $fileName);
             addFolderIfNotExists($orderedFiles, $folderName, $modTime, $relativeFolder, basename($file));
         } else {
-            $screenshotsRoot = realpath('../screenshots');
-            $relativeFolder = str_replace($screenshotsRoot . '/', '', dirname($file));
-            $relativeFolder = str_replace(DIRECTORY_SEPARATOR, '/', $relativeFolder);
+            // 15 = strlen("../screenshots/")
+            $relativeFolder = substr($file, 15, -strlen('/' . $fileName));
             addFile($orderedFiles, $fileName, $modTime, $relativeFolder);
         }
     }

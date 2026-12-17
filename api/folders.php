@@ -19,10 +19,10 @@ if(!$sourceDir) {
 }
 
 // Build the path to the target directory inside ../screenshots/
-$dirPath = resolveSafeDirectory('../screenshots', $sourceDir);
+$dirPath = "../screenshots/{$sourceDir}";
 
 // Check if the directory exists; if not, return HTTP 404 with error message
-if ($dirPath === false) {
+if (!is_dir($dirPath)) {
     http_response_code(404);
     echo json_encode(['error' => 'Directory not found.']);
     exit;
@@ -39,10 +39,8 @@ $folders = array_filter(
 
 $foldersData = [];
 foreach ($folders as $key => $folder) {
-    $relativeSource = trim($sourceDir, '/') . '/' . $folder;
-    $thumbnailRoot = resolveSafeDirectory('../thumbnails', $relativeSource);
-    if ($thumbnailRoot !== false) {
-        $thumbnail = explorePath($thumbnailRoot);
+    if(is_dir("../thumbnails/{$sourceDir}/{$folder}")) {
+        $thumbnail = explorePath("../thumbnails/{$sourceDir}/{$folder}");
         sort($thumbnail);
         $foldersData[$folder] = array_key_exists(0, $thumbnail) ? $thumbnail[0] : "./assets/img/folder.png";
     } else {
