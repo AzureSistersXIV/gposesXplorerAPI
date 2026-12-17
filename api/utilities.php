@@ -456,6 +456,30 @@ function addFile(&$orderedFiles, $fileName, $modTime, $relativeFolder)
     ];
 }
 
+/**
+ * Yield image filenames contained directly in a directory.
+ *
+ * @param string $dirPath The directory to scan.
+ * @return Generator<string>
+ */
+function getZipImageFiles(string $dirPath): Generator
+{
+    static $imageExtensions = [
+        'jpg' => true,
+        'jpeg' => true,
+        'png' => true,
+        'gif' => true,
+        'bmp' => true,
+        'webp' => true,
+    ];
+
+    foreach (new FilesystemIterator($dirPath, FilesystemIterator::SKIP_DOTS) as $fileInfo) {
+        if ($fileInfo->isFile() && isset($imageExtensions[strtolower($fileInfo->getExtension())])) {
+            yield $fileInfo->getFilename();
+        }
+    }
+}
+
 function createZip($dirPath, $zipPath, $zipFullPath)
 {
     // Check if the source directory exists; if not, return a 404 error
@@ -470,9 +494,6 @@ function createZip($dirPath, $zipPath, $zipFullPath)
         mkdir($zipPath, 0777, true);
     }
 
-    // Define the allowed image file extensions to include in the zip
-    $imageExtensions = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'];
-
     // Create a new ZipArchive instance
     $zip = new ZipArchive();
 
@@ -483,25 +504,9 @@ function createZip($dirPath, $zipPath, $zipFullPath)
         exit;
     }
 
-    // Get a list of files in the source directory
-    $files = scandir($dirPath);
-
-    // Loop through each file in the directory
-    foreach ($files as $file) {
+    foreach (getZipImageFiles($dirPath) as $file) {
         $filePath = $dirPath . DIRECTORY_SEPARATOR . $file;
-
-        // Skip directories (only process files)
-        if (is_dir($filePath)) {
-            continue;
-        }
-
-        // Get the file extension and check if it's an allowed image type
-        $extension = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
-
-        if (in_array(strtolower($extension), $imageExtensions)) {
-            // Add the image file to the zip archive
-            $zip->addFile($filePath, $file);
-        }
+        $zip->addFile($filePath, $file);
     }
 
     // Close the zip archive to finalize it
@@ -521,18 +526,12 @@ function updateZipIfNeeded($dirPath, $zipPath, $zipFullPath)
 
     if ($zip->open($zipFullPath) === TRUE) {
 
-        // Get a list of files in the source directory
-        $files = scandir($dirPath);
+        $sourceFileCount = 0;
+        foreach (getZipImageFiles($dirPath) as $file) {
+            $sourceFileCount++;
+        }
 
-        $filesToZip = array_filter($files, function ($file) {
-            // Define the allowed image file extensions to include in the zip
-            $imageExtensions = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'];
-            // Get the file extension and check if it's an allowed image type
-            $extension = strtolower(pathinfo($file, PATHINFO_EXTENSION));
-            return $file != "." && $file != ".." && in_array($extension, $imageExtensions);
-        });
-
-        if ($zip->numFiles != count($filesToZip)) {
+        if ($zip->numFiles != $sourceFileCount) {
             unlink($zipFullPath);
             return createZip($dirPath, $zipPath, $zipFullPath);
         } else {
