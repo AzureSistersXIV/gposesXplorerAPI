@@ -292,6 +292,15 @@ function explorePath(string $path, bool $remove = false): array
  */
 function getFirstImage(string $path, bool $remove = false): ?string
 {
+    static $imageExtensions = [
+        'png' => true,
+        'jpg' => true,
+        'jpeg' => true,
+        'gif' => true,
+        'webp' => true,
+        'bmp' => true,
+    ];
+
     if (!is_dir($path)) {
         throw new Exception("The path provided is not a directory: " . $path);
     }
@@ -302,7 +311,6 @@ function getFirstImage(string $path, bool $remove = false): ?string
     }
 
     $firstImage = null;
-    $imageExtensions = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'];
     $toRemove = ["desktop.ini", "Thumbs.db", "@eaDir"];
 
     foreach ($files as $file) {
@@ -311,23 +319,21 @@ function getFirstImage(string $path, bool $remove = false): ?string
         }
 
         $filePath = $path . '/' . $file;
-        if (in_array($file, $toRemove, true)) {
-            if ($remove) {
-                if (is_dir($filePath)) {
-                    system('rm -rf -- ' . escapeshellarg($filePath), $retval);
-                    if ($retval !== 0) {
-                        error_log("Unable to remove unwanted directory: {$filePath}");
-                    }
-                } elseif (!unlink($filePath)) {
-                    error_log("Unable to remove unwanted file: {$filePath}");
+        if ($remove && in_array($file, $toRemove, true)) {
+            if (is_dir($filePath)) {
+                system('rm -rf -- ' . escapeshellarg($filePath), $retval);
+                if ($retval !== 0) {
+                    error_log("Unable to remove unwanted directory: {$filePath}");
                 }
+            } elseif (!unlink($filePath)) {
+                error_log("Unable to remove unwanted file: {$filePath}");
             }
             continue;
         }
 
         $extension = strtolower(pathinfo($file, PATHINFO_EXTENSION));
         if ($extension !== '') {
-            if (in_array($extension, $imageExtensions, true)
+            if (isset($imageExtensions[$extension])
                 && ($firstImage === null || strcmp($filePath, $firstImage) < 0)
             ) {
                 $firstImage = $filePath;

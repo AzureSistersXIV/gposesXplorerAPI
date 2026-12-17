@@ -5,7 +5,7 @@ header("Access-Control-Allow-Origin: *");
 header("Access-Control-Allow-Headers: Content-Type");
 header('Content-Type: application/json; charset=utf-8');
 
-// Include utility functions (e.g., getFormParameter)
+// Include utility functions
 require_once "./utilities.php";
 
 // Retrieve the 'source' parameter from the request (POST/GET)
@@ -28,6 +28,13 @@ if (!is_dir($dirPath)) {
     exit;
 }
 
+$responseCacheKey = 'folders:' . (string)$sourceDir;
+$cachedResponse = getCachedJsonResponse($responseCacheKey);
+if ($cachedResponse !== null) {
+    echo $cachedResponse;
+    exit;
+}
+
 // Scan the directory for subfolders, filtering out '.' and '..'
 $folders = array_filter(
     scandir($dirPath),
@@ -38,11 +45,10 @@ $folders = array_filter(
 );
 
 $foldersData = [];
-foreach ($folders as $key => $folder) {
-    if(is_dir("../thumbnails/{$sourceDir}/{$folder}")) {
-        $thumbnail = explorePath("../thumbnails/{$sourceDir}/{$folder}");
-        sort($thumbnail);
-        $foldersData[$folder] = array_key_exists(0, $thumbnail) ? $thumbnail[0] : "./assets/img/folder.png";
+foreach ($folders as $folder) {
+    $thumbnailPath = "../thumbnails/{$sourceDir}/{$folder}";
+    if (is_dir($thumbnailPath)) {
+        $foldersData[$folder] = getFirstImage($thumbnailPath) ?? "./assets/img/folder.png";
     } else {
         $foldersData[$folder] = "./assets/img/folder.png";
     }
@@ -52,4 +58,8 @@ foreach ($folders as $key => $folder) {
 sort($folders, SORT_NATURAL | SORT_FLAG_CASE);
 
 // Return the list of folders as a JSON response
-echo json_encode($foldersData, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+$response = json_encode($foldersData, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+if (is_string($response)) {
+    storeJsonResponseCache($responseCacheKey, $response);
+}
+echo $response;
