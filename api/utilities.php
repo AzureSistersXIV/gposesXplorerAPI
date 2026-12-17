@@ -214,30 +214,66 @@ function getRelativeFolderPath($file, $folderName, $fileName)
  * @param string $relativeFolder The relative folder path.
  * @param string $preview The preview image filename.
  */
-function addFolderIfNotExists(&$orderedFiles, $folderName, $modTime, $relativeFolder, $preview)
+function addFolderIfNotExists(
+    &$orderedFiles,
+    $folderName,
+    $modTime,
+    $relativeFolder,
+    $preview,
+    array &$folderIndexes = [],
+    array &$thumbnailDirCache = []
+)
 {
-    $folderPath = substr($relativeFolder, 0, -1);
+    $folderPath = rtrim($relativeFolder, '/');
 
     $tempName = (!in_array($folderName, ['1.SFW', '2.NSFW'])) ? $folderName : basename($folderPath);
+    $candidateKey = $tempName . "\0" . $folderPath;
 
-    foreach ($orderedFiles as &$item) {
-        if ($item['name'] === $tempName && $item['folder'] === $folderPath) {
-            // If the new modTime is more recent, update modTime and preview
-            if (strtotime($item['modTime']) < $modTime) {
-                $item['modTime'] = date('Y-m-d H:i:s', $modTime);
-                $item['preview'] = is_dir("../thumbnails/{$folderPath}/{$folderName}") ? "thumbnails/{$folderPath}/{$folderName}/{$preview}" : "./assets/img/folder.png";
-            }
-            return;
+    if (!$folderIndexes && $orderedFiles) {
+        foreach ($orderedFiles as $index => $item) {
+            $existingKey = $item['name'] . "\0" . $item['folder'];
+            $folderIndexes[$existingKey] = [
+                'index' => $index,
+                'mtime' => strtotime($item['modTime']),
+            ];
         }
     }
-    unset($item);
 
+    if (isset($folderIndexes[$candidateKey])) {
+        $index = $folderIndexes[$candidateKey]['index'];
+        if ($modTime > $folderIndexes[$candidateKey]['mtime']) {
+            $folderIndexes[$candidateKey]['mtime'] = $modTime;
+            $formattedModTime = date('Y-m-d H:i:s', $modTime);
+            $orderedFiles[$index]['modTime'] = $formattedModTime;
+            $thumbnailDir = "{$folderPath}/{$folderName}";
+            if (!array_key_exists($thumbnailDir, $thumbnailDirCache)) {
+                $thumbnailDirCache[$thumbnailDir] = is_dir("../thumbnails/{$thumbnailDir}");
+            }
+            $orderedFiles[$index]['preview'] = $thumbnailDirCache[$thumbnailDir]
+                ? "thumbnails/{$thumbnailDir}/{$preview}"
+                : "./assets/img/folder.png";
+        }
+        return;
+    }
+
+    $formattedModTime = date('Y-m-d H:i:s', $modTime);
+    $thumbnailDir = "{$folderPath}/{$folderName}";
+    if (!array_key_exists($thumbnailDir, $thumbnailDirCache)) {
+        $thumbnailDirCache[$thumbnailDir] = is_dir("../thumbnails/{$thumbnailDir}");
+    }
+
+    $folderIndexes[$candidateKey] = [
+        'index' => count($orderedFiles),
+        'mtime' => $modTime,
+    ];
     $orderedFiles[] = [
         'name' => $tempName,
-        'modTime' => date('Y-m-d H:i:s', $modTime),
+        'modTime' => $formattedModTime,
         'folder' => $folderPath === $tempName ? "{$folderPath}/{$folderName}" : $folderPath,
         // Use folder preview if exists, otherwise fallback to default image
-        'preview' => is_dir("../thumbnails/{$folderPath}/{$folderName}") ? "thumbnails/{$folderPath}/{$folderName}/{$preview}" : "./assets/img/folder.png"
+        'preview' => $thumbnailDirCache[$thumbnailDir]
+            ? "thumbnails/{$thumbnailDir}/{$preview}"
+            : "./assets/img/folder.png"
     ];
 }
 
