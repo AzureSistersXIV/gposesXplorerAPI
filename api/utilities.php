@@ -56,7 +56,7 @@ function getJsonResponseCacheDirectory(): ?string
     return $cacheDirectory;
 }
 
-function getCachedJsonResponse(string $key, int $ttl = 30): ?string
+function getCachedJsonResponse(string $key, int $ttl = 900): ?string
 {
     $cacheDirectory = getJsonResponseCacheDirectory();
     if ($cacheDirectory === null) {
