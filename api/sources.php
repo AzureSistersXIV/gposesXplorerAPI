@@ -9,22 +9,33 @@ header('Content-Type: application/json; charset=utf-8');
 require_once "./utilities.php";
 
 // Load folder data from JSON file
-$folderData = json_decode(file_get_contents("sfw.json"), true);
+$folderDataJson = file_get_contents("sfw.json");
+$folderData = json_decode($folderDataJson, true);
 
 if (empty($folderData) || $folderData === null) {
     $folderData = [];
 }
 
 // Filter folders based on the 'isNsfw' query parameter
-$folderData = array_filter($folderData, function($folder): bool{
-    return $folder === (!getQueryParameter("isNsfw") || getQueryParameter("isNsfw") !== "true");
+$includeNsfw = getQueryParameter('isNsfw') === "true";
+$folderData = array_filter($folderData, function ($folder) use ($includeNsfw): bool {
+    return $folder === !$includeNsfw;
 });
 
-foreach($folderData as $key => $value) {
-    if(is_dir("../thumbnails/{$key}")){
-        $folder = explorePath("../thumbnails/{$key}", true);
-        sort($folder);
-        $folderData[$key] = array_key_exists(0, $folder) ? $folder[0] : "./assets/img/folder.png";
+$responseCacheKey = 'sources:'
+    . ($includeNsfw ? 'nsfw' : 'sfw')
+    . ':'
+    . hash('sha256', (string)$folderDataJson);
+$cachedResponse = getCachedJsonResponse($responseCacheKey);
+if ($cachedResponse !== null) {
+    echo $cachedResponse;
+    exit;
+}
+
+foreach ($folderData as $key => $value) {
+    $thumbnailPath = "../thumbnails/{$key}";
+    if (is_dir($thumbnailPath)) {
+        $folderData[$key] = getFirstImage($thumbnailPath, true) ?? "./assets/img/folder.png";
     } else {
         $folderData[$key] = "./assets/img/folder.png";
     }
@@ -34,4 +45,8 @@ foreach($folderData as $key => $value) {
 ksort($folderData, SORT_NATURAL | SORT_FLAG_CASE);
 
 // If folder data is already available, return it
-echo json_encode($folderData, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+$response = json_encode($folderData, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+if (is_string($response)) {
+    storeJsonResponseCache($responseCacheKey, $response);
+}
+echo $response;

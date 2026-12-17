@@ -17,6 +17,98 @@ function getQueryParameter(string $arg): string|bool
     return false;
 }
 
+function getJsonResponseCacheDirectory(): ?string
+{
+    static $initialized = false;
+    static $cacheDirectory = null;
+
+    if ($initialized) {
+        return $cacheDirectory;
+    }
+
+    $initialized = true;
+    $cacheUid = function_exists('posix_geteuid') ? posix_geteuid() : getmyuid();
+    $cacheDirectory = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR)
+        . DIRECTORY_SEPARATOR
+        . 'gposesxplorerapi-' . $cacheUid . '-' . hash('sha256', realpath(__DIR__) ?: __DIR__);
+
+    if (!is_dir($cacheDirectory)) {
+        $created = @mkdir($cacheDirectory, 0700, true);
+        if (!$created && !is_dir($cacheDirectory)) {
+            error_log("Unable to create JSON response cache directory: {$cacheDirectory}");
+            $cacheDirectory = null;
+            return null;
+        }
+    }
+
+    $cachePermissions = @fileperms($cacheDirectory);
+    $cacheOwner = @fileowner($cacheDirectory);
+    if (is_link($cacheDirectory)
+        || $cacheOwner !== $cacheUid
+        || $cachePermissions === false
+        || (($cachePermissions & 0077) !== 0 && !@chmod($cacheDirectory, 0700))
+        || !is_writable($cacheDirectory)
+    ) {
+        error_log("JSON response cache directory is not securely writable: {$cacheDirectory}");
+        $cacheDirectory = null;
+    }
+
+    return $cacheDirectory;
+}
+
+function getCachedJsonResponse(string $key, int $ttl = 30): ?string
+{
+    $cacheDirectory = getJsonResponseCacheDirectory();
+    if ($cacheDirectory === null) {
+        return null;
+    }
+
+    $cacheFile = $cacheDirectory . DIRECTORY_SEPARATOR . hash('sha256', $key) . '.json';
+    if (!is_file($cacheFile)) {
+        return null;
+    }
+
+    $cacheTime = @filemtime($cacheFile);
+    if ($cacheTime === false || $cacheTime > time() || $cacheTime <= time() - $ttl) {
+        return null;
+    }
+
+    $cachedResponse = @file_get_contents($cacheFile);
+    if ($cachedResponse !== false && is_array(json_decode($cachedResponse, true))) {
+        return $cachedResponse;
+    }
+
+    error_log("Unable to read valid JSON response cache: {$cacheFile}");
+    return null;
+}
+
+function storeJsonResponseCache(string $key, string $response): void
+{
+    $cacheDirectory = getJsonResponseCacheDirectory();
+    if ($cacheDirectory === null) {
+        return;
+    }
+
+    $cacheFile = $cacheDirectory . DIRECTORY_SEPARATOR . hash('sha256', $key) . '.json';
+    $temporaryCacheFile = @tempnam($cacheDirectory, 'response-');
+    if ($temporaryCacheFile !== false && dirname($temporaryCacheFile) !== $cacheDirectory) {
+        @unlink($temporaryCacheFile);
+        $temporaryCacheFile = false;
+    }
+
+    if ($temporaryCacheFile === false) {
+        error_log("Unable to create temporary JSON response cache file in: {$cacheDirectory}");
+        return;
+    }
+
+    if (@file_put_contents($temporaryCacheFile, $response, LOCK_EX) === false
+        || !@rename($temporaryCacheFile, $cacheFile)
+    ) {
+        error_log("Unable to write JSON response cache file: {$cacheFile}");
+        @unlink($temporaryCacheFile);
+    }
+}
+
 /**
  * Get a form parameter from POST data or JSON input.
  *
@@ -188,6 +280,70 @@ function explorePath(string $path, bool $remove = false): array
     }
 
     return $explored;
+}
+
+/**
+ * Find the lexicographically first image in a directory tree.
+ *
+ * @param string $path The directory path to explore.
+ * @param bool $remove Whether to remove unwanted files/directories.
+ * @return string|null The first image path, or null if none exists.
+ * @throws Exception If the path is not a directory or cannot be read.
+ */
+function getFirstImage(string $path, bool $remove = false): ?string
+{
+    if (!is_dir($path)) {
+        throw new Exception("The path provided is not a directory: " . $path);
+    }
+
+    $files = scandir($path);
+    if ($files === false) {
+        throw new Exception("Unable to read directory: " . $path);
+    }
+
+    $firstImage = null;
+    $imageExtensions = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'];
+    $toRemove = ["desktop.ini", "Thumbs.db", "@eaDir"];
+
+    foreach ($files as $file) {
+        if ($file === '.' || $file === '..') {
+            continue;
+        }
+
+        $filePath = $path . '/' . $file;
+        if (in_array($file, $toRemove, true)) {
+            if ($remove) {
+                if (is_dir($filePath)) {
+                    system('rm -rf -- ' . escapeshellarg($filePath), $retval);
+                    if ($retval !== 0) {
+                        error_log("Unable to remove unwanted directory: {$filePath}");
+                    }
+                } elseif (!unlink($filePath)) {
+                    error_log("Unable to remove unwanted file: {$filePath}");
+                }
+            }
+            continue;
+        }
+
+        $extension = strtolower(pathinfo($file, PATHINFO_EXTENSION));
+        if ($extension !== '') {
+            if (in_array($extension, $imageExtensions, true)
+                && ($firstImage === null || strcmp($filePath, $firstImage) < 0)
+            ) {
+                $firstImage = $filePath;
+            }
+            continue;
+        }
+
+        $nestedFirstImage = getFirstImage($filePath, $remove);
+        if ($nestedFirstImage !== null
+            && ($firstImage === null || strcmp($nestedFirstImage, $firstImage) < 0)
+        ) {
+            $firstImage = $nestedFirstImage;
+        }
+    }
+
+    return $firstImage;
 }
 
 /**

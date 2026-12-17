@@ -26,51 +26,19 @@ $folderData = array_filter($folderData, function ($isNsfw) use ($includeNsfw): b
     return $isNsfw === !$includeNsfw;
 });
 
-$cacheUid = function_exists('posix_geteuid') ? posix_geteuid() : getmyuid();
-$cacheDirectory = rtrim(sys_get_temp_dir(), DIRECTORY_SEPARATOR)
-    . DIRECTORY_SEPARATOR
-    . 'gposesxplorerapi-' . $cacheUid . '-' . hash('sha256', realpath(__DIR__) ?: __DIR__);
-$cacheEnabled = is_dir($cacheDirectory);
-if (!$cacheEnabled) {
-    $cacheEnabled = @mkdir($cacheDirectory, 0700, true) || is_dir($cacheDirectory);
-    if (!$cacheEnabled) {
-        error_log("Unable to create last.php response cache directory: {$cacheDirectory}");
-    }
-}
-
-if ($cacheEnabled) {
-    $cachePermissions = @fileperms($cacheDirectory);
-    $cacheOwner = @fileowner($cacheDirectory);
-    if (is_link($cacheDirectory)
-        || $cacheOwner !== $cacheUid
-        || $cachePermissions === false
-        || (($cachePermissions & 0077) !== 0 && !@chmod($cacheDirectory, 0700))
-        || !is_writable($cacheDirectory)
-    ) {
-        error_log("Last.php response cache directory is not securely writable: {$cacheDirectory}");
-        $cacheEnabled = false;
-    }
-}
-
-$cacheFile = $cacheDirectory . DIRECTORY_SEPARATOR . hash(
-    'sha256',
-    ($includeNsfw ? 'nsfw' : 'sfw')
-        . ':'
-        . ($groupByFolder ? 'folders' : 'files')
-        . ':'
-        . hash('sha256', (string)$folderDataJson)
-) . '.json';
-
-if ($cacheEnabled && is_file($cacheFile)) {
-    $cacheTime = @filemtime($cacheFile);
-    if ($cacheTime !== false && $cacheTime <= time() && $cacheTime > time() - 30) {
-        $cachedResponse = @file_get_contents($cacheFile);
-        if ($cachedResponse !== false && is_array(json_decode($cachedResponse, true))) {
-            echo $cachedResponse;
-            exit;
-        }
-        error_log("Unable to read valid last.php response cache: {$cacheFile}");
-    }
+$responseCacheKey = 'last:'
+    . ($includeNsfw ? 'nsfw' : 'sfw')
+    . ':'
+    . ($groupByFolder ? 'folders' : 'files')
+    . ':'
+    . hash(
+        'sha256',
+        (string)$folderDataJson
+    );
+$cachedResponse = getCachedJsonResponse($responseCacheKey);
+if ($cachedResponse !== null) {
+    echo $cachedResponse;
+    exit;
 }
 
 // Initialize array to hold ordered file/folder data
@@ -134,21 +102,8 @@ usort($orderedFiles, function ($a, $b) {
 // Output the result as pretty-printed JSON
 $response = json_encode($orderedFiles, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
 
-if ($cacheEnabled && is_string($response)) {
-    $temporaryCacheFile = @tempnam($cacheDirectory, 'last-');
-    if ($temporaryCacheFile !== false && dirname($temporaryCacheFile) !== $cacheDirectory) {
-        @unlink($temporaryCacheFile);
-        $temporaryCacheFile = false;
-    }
-
-    if ($temporaryCacheFile === false) {
-        error_log("Unable to create temporary last.php response cache file in: {$cacheDirectory}");
-    } elseif (@file_put_contents($temporaryCacheFile, $response, LOCK_EX) === false
-        || !@rename($temporaryCacheFile, $cacheFile)
-    ) {
-        error_log("Unable to write last.php response cache file: {$cacheFile}");
-        @unlink($temporaryCacheFile);
-    }
+if (is_string($response)) {
+    storeJsonResponseCache($responseCacheKey, $response);
 }
 
 echo $response;
