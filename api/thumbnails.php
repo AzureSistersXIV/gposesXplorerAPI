@@ -28,29 +28,16 @@ if (!is_dir($dirPath)) {
     exit;
 }
 
-$screenshots = array_filter(
-    scandir($dirPath),
-    function ($screenshot) use ($dirPath) {
-        // Define the allowed image file extensions to include in the zip
-        $imageExtensions = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'];
-        // Get the file extension and check if it's an allowed image type
-        $extension = strtolower(pathinfo("{$dirPath}/{$screenshot}", flags: PATHINFO_EXTENSION));
-        // Only include files, skip '.' and '..'
-        return $screenshot !== '.' && $screenshot !== '..' && !is_dir("{$dirPath}/{$screenshot}") && in_array($extension, $imageExtensions);
-    }
-);
-
-$screenshots = array_map(
-    function ($screenshot) use ($dirPath) {
-        // Return the relative path of each screenshot
-        return substr($dirPath, 3) . "/{$screenshot}";
-    },
-    $screenshots
-);
-
 $json = [];
-foreach ($screenshots as $screen) {
-    $json[] = getFullPaths($screen);
+$imageExtensions = ['jpg' => true, 'jpeg' => true, 'png' => true, 'gif' => true, 'bmp' => true, 'webp' => true];
+$relativeSourcePath = substr($dirPath, 3);
+
+foreach (new FilesystemIterator($dirPath, FilesystemIterator::SKIP_DOTS) as $fileInfo) {
+    if (!$fileInfo->isFile() || !isset($imageExtensions[strtolower($fileInfo->getExtension())])) {
+        continue;
+    }
+
+    $json[] = getFullPaths($relativeSourcePath . '/' . $fileInfo->getFilename());
 }
 
 // Sort the file names in a natural, case-insensitive order

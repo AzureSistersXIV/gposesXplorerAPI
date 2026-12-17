@@ -200,26 +200,14 @@ function getFullPaths(string $screenshot): array
         throw new Exception(`Artwork link not found: {$screenPath}`);
     }
 
-    $dirPath = "";
-    // Split the thumbnail path into directories and create them if needed
-    $words = explode("/", "../" . $thumbPath);
-    foreach ($words as $key => $word) {
-        $dirPath .= $word . ($key < count($words) - 1 ? "/" : "");
-        // Create the directory if it does not exist
-        if (!is_dir($dirPath) && $key < count($words) - 1) {
-            mkdir($dirPath, 0755, false);
-        }
+    $fullThumbnailPath = "../" . $thumbPath;
+    $thumbnailDirectory = dirname($fullThumbnailPath);
+    if (!is_dir($thumbnailDirectory)) {
+        mkdir($thumbnailDirectory, 0755, true);
     }
 
     // Check if the thumbnail file exists, create it if not
-    if (!file_exists("../" . $thumbPath)) {
-        // Create the directory for the thumbnail if it does not exist
-        $temp = explode("/", $thumbPath);
-        unset($temp[count($temp) - 1]);
-        $temp = "../" . implode("/", $temp);
-        if (!is_dir($temp))
-            mkdir($temp, 0777, false);
-
+    if (!file_exists($fullThumbnailPath)) {
         // Create the thumbnail image
         $objThumbImage = new ThumbImage($host . $screenPath);
         $objThumbImage->createThumb($host . $thumbPath, 300);
