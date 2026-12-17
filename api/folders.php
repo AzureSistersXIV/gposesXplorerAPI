@@ -39,8 +39,10 @@ $folders = array_filter(
 
 $foldersData = [];
 foreach ($folders as $key => $folder) {
-    if(is_dir("../thumbnails/{$sourceDir}/{$folder}")) {
-        $thumbnail = explorePath("../thumbnails/{$sourceDir}/{$folder}");
+    $relativeSource = trim($sourceDir, '/') . '/' . $folder;
+    $thumbnailRoot = resolveSafeDirectory('../thumbnails', $relativeSource);
+    if ($thumbnailRoot !== false) {
+        $thumbnail = explorePath($thumbnailRoot);
         sort($thumbnail);
         $foldersData[$folder] = array_key_exists(0, $thumbnail) ? $thumbnail[0] : "./assets/img/folder.png";
     } else {

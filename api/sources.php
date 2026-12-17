@@ -27,8 +27,9 @@ foreach($folderData as $key => $value) {
         continue;
     }
 
-    $thumbnailDir = "../thumbnails/" . str_replace(realpath('../screenshots') . '/', '', $thumbnailRoot);
-    if(is_dir($thumbnailDir)){
+    $relativeThumbnail = str_replace(realpath('../screenshots') . '/', '', $thumbnailRoot);
+    $thumbnailDir = resolveSafeDirectory('../thumbnails', $relativeThumbnail);
+    if ($thumbnailDir !== false) {
         $folder = explorePath($thumbnailDir, true);
         sort($folder);
         $folderData[$key] = array_key_exists(0, $folder) ? $folder[0] : "./assets/img/folder.png";

@@ -31,19 +31,19 @@ if ($dirPath === false) {
 $screenshots = array_filter(
     scandir($dirPath),
     function ($screenshot) use ($dirPath) {
-        // Define the allowed image file extensions to include in the zip
-        $imageExtensions = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'];
-        // Get the file extension and check if it's an allowed image type
-        $extension = strtolower(pathinfo("{$dirPath}/{$screenshot}", flags: PATHINFO_EXTENSION));
-        // Only include files, skip '.' and '..'
-        return $screenshot !== '.' && $screenshot !== '..' && !is_dir("{$dirPath}/{$screenshot}") && in_array($extension, $imageExtensions);
+        $extension = strtolower(pathinfo($screenshot, PATHINFO_EXTENSION));
+        return $screenshot !== '.' && $screenshot !== '..'
+            && is_file("{$dirPath}/{$screenshot}")
+            && !is_link("{$dirPath}/{$screenshot}")
+            && in_array($extension, ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'], true);
     }
 );
 
+$screenshotsRoot = realpath('../screenshots');
 $screenshots = array_map(
-    function ($screenshot) use ($dirPath) {
-        // Return the relative path of each screenshot
-        return substr($dirPath, 3) . "/{$screenshot}";
+    function ($screenshot) use ($dirPath, $screenshotsRoot) {
+        $relativeDir = str_replace($screenshotsRoot . '/', '', $dirPath);
+        return "screenshots/" . trim($relativeDir . "/" . $screenshot, '/');
     },
     $screenshots
 );

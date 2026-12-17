@@ -87,39 +87,40 @@ function resolveSafeDirectory(string $root, mixed $relativeDir): string|false
  */
 function getSources(string $screenshotsDir): array
 {
-    // Get all directories in the screenshots directory, excluding '.' and '..'
-    $mainFolders = array_filter(
-        scandir($screenshotsDir),
-        function ($item) use ($screenshotsDir) {
-            $path = "{$screenshotsDir}/{$item}";
-            return $item !== '.' && $item !== '..' && is_dir($path);
-        }
-    );
+    $base = realpath($screenshotsDir);
+    if ($base === false) {
+        return [];
+    }
 
     $resultFolders = [];
+    $walk = function (string $directory) use (&$walk, &$resultFolders, $base): void {
+        $hasDirectImages = false;
 
-    foreach ($mainFolders as $folder) {
-        $folderPath = "{$screenshotsDir}/{$folder}";
-        // Get all subdirectories in the current main folder
-        $subFolders = array_filter(
-            scandir($folderPath),
-            function ($item) use ($folderPath) {
-                $subPath = "{$folderPath}/{$item}";
-                return $item !== '.' && $item !== '..' && is_dir($subPath);
+        foreach (scandir($directory) as $item) {
+            if ($item === '.' || $item === '..') {
+                continue;
             }
-        );
 
-        if (!empty($subFolders)) {
-            // Add each subfolder as "mainfolder/subfolder"
-            foreach ($subFolders as $subfolder) {
-                $resultFolders[] = "{$folder}/{$subfolder}";
+            $path = $directory . DIRECTORY_SEPARATOR . $item;
+            if (is_file($path)) {
+                $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+                if (in_array($extension, ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'], true)) {
+                    $hasDirectImages = true;
+                }
+            } elseif (is_dir($path) && !is_link($path)) {
+                $walk($path);
             }
-        } else {
-            // If no subfolders, add the main folder itself
-            $resultFolders[] = $folder;
         }
-    }
-    return $resultFolders;
+
+        if ($hasDirectImages) {
+            $relative = str_replace($base . DIRECTORY_SEPARATOR, '', realpath($directory));
+            $relative = str_replace(DIRECTORY_SEPARATOR, '/', $relative);
+            $resultFolders[] = $relative;
+        }
+    };
+
+    $walk($base);
+    return array_values(array_unique($resultFolders));
 }
 
 /**
@@ -158,6 +159,21 @@ function getFullPaths(string $screenshot): array
 
     // Check if the thumbnail file exists, create it if not
     if (!file_exists("../" . $thumbPath)) {
+        $lockPath = "../" . $thumbPath . ".lock";
+        $lock = fopen($lockPath, 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            if (is_resource($lock)) {
+                fclose($lock);
+            }
+            throw new Exception("Unable to lock thumbnail creation: " . $thumbPath);
+        }
+
+        if (file_exists("../" . $thumbPath)) {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+            return [$host . $screenPath, $host . $thumbPath];
+        }
+
         // Create the directory for the thumbnail if it does not exist
         $temp = explode("/", $thumbPath);
         unset($temp[count($temp) - 1]);
@@ -169,8 +185,13 @@ function getFullPaths(string $screenshot): array
         $objThumbImage = new ThumbImage($host . $screenPath);
         $objThumbImage->createThumb($host . $thumbPath, 300);
         if (!file_exists("../" . $thumbPath)) {
+            flock($lock, LOCK_UN);
+            fclose($lock);
             throw new Exception("Unable to create thumbnail: " . $thumbPath);
         }
+
+        flock($lock, LOCK_UN);
+        fclose($lock);
     }
 
     return [$host . $screenPath, $host . $thumbPath];
@@ -201,27 +222,17 @@ function explorePath(string $path, bool $remove = false): array
     $toRemove = ["desktop.ini", "Thumbs.db", "@eaDir"];
 
     foreach ($files as $key => $file) {
-        // Check if the file should be removed
-        if (in_array($file, $toRemove) && $remove) {
-            if (is_dir($path . "/" . $file)) {
-                // Remove the directory and its contents
-                system('rm -rf -- ' . escapeshellarg($path . "/" . $file), $retval);
-            } else {
-                // Remove the file
-                unlink($path . "/" . $file);
-            }
-        } else {
-            // Get the file extension
-            $extension = pathinfo($file, PATHINFO_EXTENSION);
+        if (in_array($file, $toRemove, true)) {
+            continue;
+        }
 
-            if (!empty($extension) && in_array(strtolower($extension), ["png", "jpg", "jpeg", "gif", "webp", "bmp"])) {
-                // If it's an image file, add to the result
-                $explored[] = $path . "/" . $file;
-            } elseif (is_dir($path . "/" . $file)) {
-                // If the file has no extension, explore it as a directory
-                unset($files[$key]);
-                $explored = array_merge($explored, explorePath($path . "/" . $file, $remove));
-            }
+        $itemPath = $path . "/" . $file;
+        $extension = pathinfo($file, PATHINFO_EXTENSION);
+
+        if (is_file($itemPath) && in_array(strtolower($extension), ["png", "jpg", "jpeg", "gif", "webp", "bmp"], true)) {
+            $explored[] = $itemPath;
+        } elseif (is_dir($itemPath) && !is_link($itemPath)) {
+            $explored = array_merge($explored, explorePath($itemPath, false));
         }
     }
 
@@ -238,8 +249,16 @@ function explorePath(string $path, bool $remove = false): array
  */
 function getRelativeFolderPath($file, $folderName, $fileName)
 {
-    // 15 = strlen("../screenshots/")
-    return substr($file, 15, -strlen($folderName . '/' . $fileName));
+    $base = realpath("../screenshots");
+    if ($base === false) {
+        return '';
+    }
+
+    $relative = str_replace($base . DIRECTORY_SEPARATOR, '', realpath(dirname($file)));
+    $relative = str_replace(DIRECTORY_SEPARATOR, '/', $relative);
+    $parts = explode('/', $relative);
+    array_pop($parts);
+    return implode('/', $parts) . '/';
 }
 
 /**
@@ -255,6 +274,12 @@ function getRelativeFolderPath($file, $folderName, $fileName)
 function addFolderIfNotExists(&$orderedFiles, $folderName, $modTime, $relativeFolder, $preview)
 {
     $folderPath = substr($relativeFolder, 0, -1);
+    $thumbnailRelative = trim($folderPath . '/' . $folderName, '/');
+    $thumbnailDir = "../thumbnails/" . $thumbnailRelative;
+    $thumbnailPreview = $thumbnailDir . "/" . $preview;
+    $previewUrl = is_file($thumbnailPreview)
+        ? "thumbnails/" . $thumbnailRelative . "/" . $preview
+        : "./assets/img/folder.png";
 
     $tempName = (!in_array($folderName, ['1.SFW', '2.NSFW'])) ? $folderName : basename($folderPath);
 
@@ -263,7 +288,7 @@ function addFolderIfNotExists(&$orderedFiles, $folderName, $modTime, $relativeFo
             // If the new modTime is more recent, update modTime and preview
             if (strtotime($item['modTime']) < $modTime) {
                 $item['modTime'] = date('Y-m-d H:i:s', $modTime);
-                $item['preview'] = is_dir("../thumbnails/{$folderPath}/{$folderName}") ? "thumbnails/{$folderPath}/{$folderName}/{$preview}" : "./assets/img/folder.png";
+                $item['preview'] = $previewUrl;
             }
             return;
         }
@@ -275,7 +300,7 @@ function addFolderIfNotExists(&$orderedFiles, $folderName, $modTime, $relativeFo
         'modTime' => date('Y-m-d H:i:s', $modTime),
         'folder' => $folderPath === $tempName ? "{$folderPath}/{$folderName}" : $folderPath,
         // Use folder preview if exists, otherwise fallback to default image
-        'preview' => is_dir("../thumbnails/{$folderPath}/{$folderName}") ? "thumbnails/{$folderPath}/{$folderName}/{$preview}" : "./assets/img/folder.png"
+        'preview' => $previewUrl
     ];
 }
 
@@ -300,18 +325,29 @@ function getSourceImageFiles(string $dirPath): array
 {
     $imageExtensions = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'];
     $files = [];
+    $base = rtrim(realpath($dirPath), DIRECTORY_SEPARATOR);
 
-    foreach (scandir($dirPath) as $file) {
-        if ($file === '.' || $file === '..') {
-            continue;
-        }
+    $walk = function (string $directory) use (&$walk, &$files, $base, $imageExtensions): void {
+        foreach (scandir($directory) as $file) {
+            if ($file === '.' || $file === '..') {
+                continue;
+            }
 
-        $filePath = $dirPath . DIRECTORY_SEPARATOR . $file;
-        $extension = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
-        if (!is_dir($filePath) && in_array($extension, $imageExtensions, true)) {
-            $files[$file] = $filePath;
+            $filePath = $directory . DIRECTORY_SEPARATOR . $file;
+            if (is_file($filePath) && !is_link($filePath)) {
+                $extension = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+                if (in_array($extension, $imageExtensions, true)) {
+                    $relativeName = str_replace($base . DIRECTORY_SEPARATOR, '', $filePath);
+                    $relativeName = str_replace(DIRECTORY_SEPARATOR, '/', $relativeName);
+                    $files[$relativeName] = $filePath;
+                }
+            } elseif (is_dir($filePath) && !is_link($filePath)) {
+                $walk($filePath);
+            }
         }
-    }
+    };
+
+    $walk($base);
 
     ksort($files, SORT_STRING);
     return $files;
@@ -325,10 +361,12 @@ function zipMatchesSourceFiles(string $dirPath, string $zipFullPath): bool
 
     $sourceFiles = getSourceImageFiles($dirPath);
     $zip = new ZipArchive();
-    if ($zip->open($zipFullPath) !== true || $zip->numFiles !== count($sourceFiles)) {
-        if ($zip->numFiles ?? 0) {
-            $zip->close();
-        }
+    if ($zip->open($zipFullPath) !== true) {
+        $zip->close();
+        return false;
+    }
+    if ($zip->numFiles !== count($sourceFiles)) {
+        $zip->close();
         return false;
     }
 
@@ -350,9 +388,17 @@ function zipMatchesSourceFiles(string $dirPath, string $zipFullPath): bool
         }
 
         $sourceSize = filesize($filePath);
-        $archiveContents = $zip->getFromName($name);
-        if ($sourceSize !== $archiveNames[$name] || $archiveContents === false ||
-            hash('sha256', file_get_contents($filePath)) !== hash('sha256', $archiveContents)) {
+        $stream = $zip->getStream($name);
+        if ($sourceSize !== $archiveNames[$name] || $stream === false) {
+            $zip->close();
+            return false;
+        }
+        $archiveHash = hash_init('sha256');
+        while (!feof($stream)) {
+            hash_update($archiveHash, fread($stream, 1024 * 1024));
+        }
+        fclose($stream);
+        if (hash_file('sha256', $filePath) !== hash_final($archiveHash)) {
             $zip->close();
             return false;
         }

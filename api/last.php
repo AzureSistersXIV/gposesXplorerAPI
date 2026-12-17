@@ -47,8 +47,9 @@ foreach ($folderData as $folderKey => $isNsfw) {
             $relativeFolder = getRelativeFolderPath($file, $folderName, $fileName);
             addFolderIfNotExists($orderedFiles, $folderName, $modTime, $relativeFolder, basename($file));
         } else {
-            // 15 = strlen("../screenshots/")
-            $relativeFolder = substr($file, 15, -strlen('/' . $fileName));
+            $screenshotsRoot = realpath('../screenshots');
+            $relativeFolder = str_replace($screenshotsRoot . '/', '', dirname($file));
+            $relativeFolder = str_replace(DIRECTORY_SEPARATOR, '/', $relativeFolder);
             addFile($orderedFiles, $fileName, $modTime, $relativeFolder);
         }
     }
