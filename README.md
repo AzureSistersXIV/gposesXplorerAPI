@@ -21,3 +21,7 @@ They run the matching performance, HTTP integration, business integration,
 full QA, security, traffic, unit, and full beta suites, respectively. CI
 creates isolated screenshot and classification fixtures before running tests,
 so the suites do not depend on private or ignored screenshot data.
+
+After all environment jobs finish, the workflow sends one Discord summary with
+each environment's result. Configure a repository Actions secret named
+`DISCORD_WEBHOOK_URL` with a rotated Discord webhook URL to enable delivery.
