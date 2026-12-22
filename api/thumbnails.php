@@ -28,6 +28,21 @@ if (!is_dir($dirPath)) {
     exit;
 }
 
+$thumbnailDirectory = "../thumbnails/{$sourceDir}";
+$sourceVersion = @filemtime($dirPath);
+$thumbnailVersion = is_dir($thumbnailDirectory) ? @filemtime($thumbnailDirectory) : false;
+$responseCacheKey = 'thumbnails:'
+    . (string)$sourceDir
+    . ':'
+    . ($sourceVersion === false ? 'unknown' : $sourceVersion)
+    . ':'
+    . ($thumbnailVersion === false ? 'missing' : $thumbnailVersion);
+$cachedResponse = getCachedJsonResponse($responseCacheKey);
+if ($cachedResponse !== null) {
+    echo $cachedResponse;
+    exit;
+}
+
 $json = [];
 $imageExtensions = ['jpg' => true, 'jpeg' => true, 'png' => true, 'gif' => true, 'bmp' => true, 'webp' => true];
 $relativeSourcePath = substr($dirPath, 3);
@@ -45,5 +60,15 @@ usort($json, function ($a, $b) {
     return strnatcasecmp($a[0], $b[0]);
 });
 
-// Return the list of thumbnails as a JSON response
-echo json_encode($json, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+$response = json_encode($json, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+if (is_string($response)) {
+    $thumbnailVersion = is_dir($thumbnailDirectory) ? @filemtime($thumbnailDirectory) : false;
+    $responseCacheKey = 'thumbnails:'
+        . (string)$sourceDir
+        . ':'
+        . ($sourceVersion === false ? 'unknown' : $sourceVersion)
+        . ':'
+        . ($thumbnailVersion === false ? 'missing' : $thumbnailVersion);
+    storeJsonResponseCache($responseCacheKey, $response);
+}
+echo $response;

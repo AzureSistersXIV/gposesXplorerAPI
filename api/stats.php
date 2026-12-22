@@ -37,6 +37,16 @@ if ($cachedResponse !== null) {
     exit;
 }
 
+$imageDimensionsCacheKey = 'stats:image-dimensions:'
+    . hash('sha256', realpath($screenshotsRoot) ?: $screenshotsRoot);
+$cachedImageDimensionsJson = getCachedJsonResponse($imageDimensionsCacheKey, 31536000);
+$cachedImageDimensions = $cachedImageDimensionsJson !== null
+    ? json_decode($cachedImageDimensionsJson, true)
+    : [];
+if (!is_array($cachedImageDimensions)) {
+    $cachedImageDimensions = [];
+}
+
 $imageTypes = ['png', 'jpeg', 'jpg', 'gif'];
 $stats = [
     'total' => 0,
@@ -49,6 +59,7 @@ $stats = [
     'types' => array_fill_keys($imageTypes, 0),
     'resolutions' => [],
 ];
+$imageDimensions = [];
 
 $classificationFolders = [];
 foreach ($folderData as $folder => $isSfw) {
@@ -100,10 +111,38 @@ try {
             }
             $stats['kind'][$kind ?? 'unclassified']++;
 
-            $imageSize = @getimagesize($fileInfo->getPathname());
-            $resolution = $imageSize !== false
-                ? $imageSize[0] . 'x' . $imageSize[1]
-                : 'unknown';
+            $fileMTime = $fileInfo->getMTime();
+            $fileSize = $fileInfo->getSize();
+            $cachedDimension = $cachedImageDimensions[$relativePath] ?? null;
+            $width = null;
+            $height = null;
+            if (is_array($cachedDimension)
+                && ($cachedDimension['mtime'] ?? null) === $fileMTime
+                && ($cachedDimension['size'] ?? null) === $fileSize
+                && is_int($cachedDimension['width'] ?? null)
+                && is_int($cachedDimension['height'] ?? null)
+            ) {
+                $width = $cachedDimension['width'];
+                $height = $cachedDimension['height'];
+            } else {
+                $imageSize = @getimagesize($fileInfo->getPathname());
+                if ($imageSize !== false) {
+                    $width = $imageSize[0];
+                    $height = $imageSize[1];
+                }
+            }
+
+            if (is_int($width) && is_int($height)) {
+                $imageDimensions[$relativePath] = [
+                    'mtime' => $fileMTime,
+                    'size' => $fileSize,
+                    'width' => $width,
+                    'height' => $height,
+                ];
+                $resolution = $width . 'x' . $height;
+            } else {
+                $resolution = 'unknown';
+            }
             $stats['resolutions'][$resolution] = ($stats['resolutions'][$resolution] ?? 0) + 1;
         }
     }
@@ -123,6 +162,13 @@ if (!is_string($response)) {
     http_response_code(500);
     echo json_encode(['error' => 'Unable to encode screenshot statistics.']);
     exit;
+}
+
+$imageDimensionsJson = json_encode($imageDimensions, JSON_UNESCAPED_SLASHES);
+if (is_string($imageDimensionsJson)) {
+    storeJsonResponseCache($imageDimensionsCacheKey, $imageDimensionsJson);
+} else {
+    error_log('Unable to encode screenshot image dimensions: ' . json_last_error_msg());
 }
 
 storeJsonResponseCache($responseCacheKey, $response);
