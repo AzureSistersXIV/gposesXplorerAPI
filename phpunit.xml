@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<phpunit bootstrap="tests/bootstrap.php" colors="true" cacheDirectory=".phpunit.cache">
+    <testsuites>
+        <testsuite name="API unit tests">
+            <directory>tests/unit</directory>
+        </testsuite>
+        <testsuite name="API integration tests">
+            <directory>tests/integration</directory>
+        </testsuite>
+        <testsuite name="API business integration tests">
+            <directory>tests/business</directory>
+        </testsuite>
+        <testsuite name="API security tests">
+            <directory>tests/security</directory>
+        </testsuite>
+        <testsuite name="API performance tests">
+            <directory>tests/performance</directory>
+        </testsuite>
+        <testsuite name="API traffic tests">
+            <directory>tests/traffic</directory>
+        </testsuite>
+    </testsuites>
+</phpunit>

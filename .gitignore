@@ -8,3 +8,6 @@
 !/share/dummy.txt
 
 /api/sfw.json
+
+/vendor
+/.phpunit.cache/

@@ -23,7 +23,18 @@ $pathArray = explode('/', $sourceDir);
 $zipName = array_pop($pathArray) . ".zip";
 
 // Build the full path to the source directory and the output zip file
-$dirPath = "../screenshots/{$sourceDir}";
+$safeSourceDir = getSafeRelativeDirectory((string)$sourceDir);
+if ($safeSourceDir === null) {
+    http_response_code(400);
+    echo json_encode(['error' => 'Invalid source directory.']);
+    exit;
+}
+$dirPath = resolveSafeDirectory(dirname(__DIR__) . "/screenshots", $safeSourceDir);
+if ($dirPath === null) {
+    http_response_code(404);
+    echo json_encode(['error' => 'Directory not found.']);
+    exit;
+}
 $zipPath = "../share/" . implode('/', $pathArray);
 $zipFullPath = "{$zipPath}/{$zipName}";
 

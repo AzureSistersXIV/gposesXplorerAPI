@@ -18,11 +18,15 @@ if(!$sourceDir) {
     exit;
 }
 
-// Build the path to the target directory inside ../screenshots/
-$dirPath = "../screenshots/{$sourceDir}";
-
-// Check if the directory exists; if not, return HTTP 404 with error message
-if (!is_dir($dirPath)) {
+// Build and validate the path to the target directory inside ../screenshots/
+$safeSourceDir = getSafeRelativeDirectory((string)$sourceDir);
+if ($safeSourceDir === null) {
+    http_response_code(400);
+    echo json_encode(['error' => 'Invalid source directory.']);
+    exit;
+}
+$dirPath = resolveSafeDirectory(dirname(__DIR__) . "/screenshots", $safeSourceDir);
+if ($dirPath === null) {
     http_response_code(404);
     echo json_encode(['error' => 'Directory not found.']);
     exit;

@@ -1,0 +1,14 @@
+{
+    "require-dev": {
+        "phpunit/phpunit": "^11.5"
+    },
+    "scripts": {
+        "test": "phpunit",
+        "test-unit": "phpunit --testsuite \"API unit tests\"",
+        "test-integration": "phpunit --testsuite \"API integration tests\"",
+        "test-business": "phpunit --testsuite \"API business integration tests\"",
+        "test-security": "phpunit --testsuite \"API security tests\"",
+        "test-performance": "phpunit tests/performance",
+        "test-traffic": "phpunit tests/traffic"
+    }
+}

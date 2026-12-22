@@ -161,6 +161,56 @@ function getFormParameter(string $arg): mixed
 }
 
 /**
+ * Resolve a user-provided relative directory without allowing path traversal.
+ *
+ * @return string|null A normalized relative path, or null when it is unsafe.
+ */
+function getSafeRelativeDirectory(string $relativeDirectory): ?string
+{
+    $relativeDirectory = str_replace('\\', '/', $relativeDirectory);
+    if ($relativeDirectory === ''
+        || str_contains($relativeDirectory, "\0")
+        || str_starts_with($relativeDirectory, '/')
+        || preg_match('/^[A-Za-z]:/', $relativeDirectory)
+    ) {
+        return null;
+    }
+
+    $segments = explode('/', $relativeDirectory);
+    foreach ($segments as $segment) {
+        if ($segment === '' || $segment === '.' || $segment === '..') {
+            return null;
+        }
+    }
+
+    return implode('/', $segments);
+}
+
+/**
+ * Resolve a safe directory beneath a fixed API root.
+ */
+function resolveSafeDirectory(string $rootDirectory, string $relativeDirectory): ?string
+{
+    $relativeDirectory = getSafeRelativeDirectory($relativeDirectory);
+    if ($relativeDirectory === null) {
+        return null;
+    }
+
+    $rootRealPath = realpath($rootDirectory);
+    $candidateRealPath = realpath(rtrim($rootDirectory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relativeDirectory));
+    if ($rootRealPath === false || $candidateRealPath === false || !is_dir($candidateRealPath)) {
+        return null;
+    }
+
+    $rootPrefix = rtrim($rootRealPath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+    if ($candidateRealPath !== $rootRealPath && !str_starts_with($candidateRealPath, $rootPrefix)) {
+        return null;
+    }
+
+    return $candidateRealPath;
+}
+
+/**
  * Scan the screenshots directory and return all sources (folders and subfolders).
  *
  * @param string $screenshotsDir The path to the screenshots directory.
@@ -223,7 +273,7 @@ function getFullPaths(string $screenshot): array
 
     // Check if the screenshot file exists
     if (!file_exists("../" . $screenPath)) {
-        throw new Exception(`Artwork link not found: {$screenPath}`);
+        throw new Exception("Artwork link not found: {$screenPath}");
     }
 
     $fullThumbnailPath = "../" . $thumbPath;

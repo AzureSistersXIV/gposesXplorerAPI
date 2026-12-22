@@ -1,0 +1,55 @@
+name: Environment tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.environment }} tests
+    runs-on: ubuntu-latest
+    environment: ${{ matrix.environment }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - environment: performance
+            command: test-performance
+          - environment: sit
+            command: test-integration
+          - environment: uat
+            command: test-business
+          - environment: qa
+            command: test
+          - environment: security
+            command: test-security
+          - environment: chaos
+            command: test-traffic
+          - environment: alpha
+            command: test-unit
+          - environment: beta
+            command: test
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, zip
+          coverage: none
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Prepare isolated API fixtures
+        run: php tests/prepare-ci-fixtures.php
+
+      - name: Run ${{ matrix.environment }} suite
+        run: composer run ${{ matrix.command }}
