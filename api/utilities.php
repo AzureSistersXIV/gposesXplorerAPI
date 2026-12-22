@@ -1,6 +1,6 @@
 <?php
 
-require_once "./thumbimage.class.php";
+require_once __DIR__ . "/thumbimage.class.php";
 
 /**
  * Get a query parameter from the URL.
@@ -208,7 +208,7 @@ function getSources(string $screenshotsDir): array
  *
  * @param string $screenshot The relative path to the screenshot.
  * @return array Array with [screenshot path, thumbnail path].
- * @throws Exception If the screenshot does not exist.
+ * @throws Exception If the screenshot does not exist or its thumbnail cannot be created.
  */
 function getFullPaths(string $screenshot): array
 {
@@ -228,13 +228,20 @@ function getFullPaths(string $screenshot): array
 
     $fullThumbnailPath = "../" . $thumbPath;
     $thumbnailDirectory = dirname($fullThumbnailPath);
-    if (!is_dir($thumbnailDirectory)) {
-        mkdir($thumbnailDirectory, 0755, true);
+    if (!is_dir($thumbnailDirectory)
+        && !mkdir($thumbnailDirectory, 0755, true)
+        && !is_dir($thumbnailDirectory)
+    ) {
+        throw new RuntimeException("Unable to create thumbnail directory: {$thumbnailDirectory}");
     }
 
-    // Check if the thumbnail file exists, create it if not
-    if (!file_exists($fullThumbnailPath)) {
-        // Create the thumbnail image
+    clearstatcache(true, $fullThumbnailPath);
+    $thumbnailSize = is_file($fullThumbnailPath) ? filesize($fullThumbnailPath) : false;
+    if ($thumbnailSize === false || $thumbnailSize === 0) {
+        if (file_exists($fullThumbnailPath) && !unlink($fullThumbnailPath)) {
+            throw new RuntimeException("Unable to remove invalid thumbnail: {$fullThumbnailPath}");
+        }
+
         $objThumbImage = new ThumbImage($host . $screenPath);
         $objThumbImage->createThumb($host . $thumbPath, 300);
     }

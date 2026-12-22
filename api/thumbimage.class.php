@@ -31,13 +31,37 @@ class ThumbImage
 	 * @param int $thumbWidth Width of the thumbnail image. Default is 100.
 	 */
     public function createThumb($destImagePath, $thumbWidth=100)
-    {		
-		try{
-			$thumb = new Imagick($this->source);
-			$thumb->resizeImage($thumbWidth, 0, Imagick::FILTER_LANCZOS,1);
-			$thumb->writeImage($destImagePath);
-		}catch(Exception $e){
-			// Handle exception if image processing fails.
-		}
+    {
+        $temporaryImagePath = $destImagePath . '.tmp-' . bin2hex(random_bytes(8))
+            . '.' . pathinfo($destImagePath, PATHINFO_EXTENSION);
+        $thumb = null;
+
+        try {
+            $thumb = new Imagick($this->source);
+            if (!$thumb->resizeImage($thumbWidth, 0, Imagick::FILTER_LANCZOS, 1)) {
+                throw new RuntimeException('Unable to resize thumbnail image.');
+            }
+            if (!$thumb->writeImage($temporaryImagePath)) {
+                throw new RuntimeException('Unable to write thumbnail image.');
+            }
+
+            clearstatcache(true, $temporaryImagePath);
+            $thumbnailSize = is_file($temporaryImagePath) ? filesize($temporaryImagePath) : false;
+            if ($thumbnailSize === false || $thumbnailSize === 0) {
+                throw new RuntimeException('Thumbnail image was written as an empty file.');
+            }
+            if (!rename($temporaryImagePath, $destImagePath)) {
+                throw new RuntimeException('Unable to move thumbnail image into place.');
+            }
+        } catch (Throwable $exception) {
+            if (is_file($temporaryImagePath) && !@unlink($temporaryImagePath)) {
+                error_log("Unable to remove incomplete thumbnail: {$temporaryImagePath}");
+            }
+            throw $exception;
+        } finally {
+            if ($thumb instanceof Imagick) {
+                $thumb->clear();
+            }
+        }
     }
 }
