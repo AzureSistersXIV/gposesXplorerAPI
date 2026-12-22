@@ -31,7 +31,7 @@ if (!is_dir($screenshotsRoot) || !is_readable($screenshotsRoot)) {
 }
 
 $responseCacheKey = 'stats:' . hash('sha256', $folderDataJson);
-$cachedResponse = getCachedJsonResponse($responseCacheKey);
+$cachedResponse = getCachedJsonResponse($responseCacheKey, 900);
 if ($cachedResponse !== null) {
     echo $cachedResponse;
     exit;

@@ -19,15 +19,20 @@ if (empty($folderData) || $folderData === null) {
 
 // Determine if grouping by folder is requested via 'folder' query parameter
 $groupByFolder = getQueryParameter('folder') === "true";
-$includeNsfw = getQueryParameter('isNsfw') === "true";
+$contentFilter = getQueryParameter('isNsfw');
+$includeAll = is_string($contentFilter) && strtolower($contentFilter) === 'all';
+$includeNsfw = is_string($contentFilter) && strtolower($contentFilter) === 'true';
 
 // Filter folders based on the 'isNsfw' query parameter
-$folderData = array_filter($folderData, function ($isNsfw) use ($includeNsfw): bool {
+$folderData = array_filter($folderData, function ($isNsfw) use ($includeAll, $includeNsfw): bool {
+    if ($includeAll) {
+        return true;
+    }
     return $isNsfw === !$includeNsfw;
 });
 
 $responseCacheKey = 'last:'
-    . ($includeNsfw ? 'nsfw' : 'sfw')
+    . ($includeAll ? 'all' : ($includeNsfw ? 'nsfw' : 'sfw'))
     . ':'
     . ($groupByFolder ? 'folders' : 'files')
     . ':'
